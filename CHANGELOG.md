@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Accept 32-hex ACIs for accounts, recipients and recovery registration.
+- Add `quote.groupId` for private replies to messages in groups (`quoteGroupId` on the wire).
+- Preserve `isUnidentifiedSender` on received messages.
+
+### Changed
+
+- Bundle signal-cli v0.14.11, including the SSE startup replay, typing-indicator setting,
+  self-username, SQLite transaction, message-cache and last-resort Kyber pre-key fixes.
+- Validate mention and text-style ranges against the message body, reject non-32-bit
+  mention/style/sticker numbers, and cap poll questions at 200 non-blank characters.
+- Scope the HTTP SSE stream to the configured account.
+
+### Fixed
+
+- Send stickers to signal-cli in its `packId:stickerId` wire format instead of an object.
+- Expose the quote `groupId` and `textStyles` fields in the received-message types.
+
 ## [0.2.9] - 2026-11-08
 
 ### Added

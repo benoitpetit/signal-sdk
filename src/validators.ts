@@ -4,6 +4,100 @@
  */
 
 import { ValidationError } from './errors';
+import type { Mention, Sticker, TextStyle } from './interfaces';
+
+/** Largest value accepted by signal-cli's Java `Integer.parseInt` for body ranges and IDs. */
+const INT32_MAX = 2_147_483_647;
+
+const TEXT_STYLE_NAMES = new Set(['BOLD', 'ITALIC', 'STRIKETHROUGH', 'MONOSPACE', 'SPOILER']);
+
+/**
+ * Validates a non-negative signed 32-bit integer.
+ *
+ * signal-cli parses mention/style/sticker numbers with `Integer.parseInt`; a larger
+ * JavaScript number reaches JSON-RPC and is reported as an internal `-32603` error
+ * instead of a clean user error.
+ */
+export function validateInt32(value: number, fieldName: string): void {
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > INT32_MAX) {
+        throw new ValidationError(`Value must be an integer between 0 and ${INT32_MAX}`, fieldName);
+    }
+}
+
+/**
+ * Validates a sticker before it is serialized for JSON-RPC.
+ *
+ * signal-cli reads the `sticker` parameter as the string `packId:stickerId`
+ * (the same shape as `send --sticker`). The pack ID is lower-case hex with an
+ * even number of digits; the sticker ID is a signed 32-bit integer.
+ */
+export function validateSticker(sticker: Sticker): void {
+    if (typeof sticker.packId !== 'string' || !/^[0-9a-f]+$/i.test(sticker.packId) || sticker.packId.length % 2 !== 0) {
+        throw new ValidationError('Sticker packId must be an even-length hexadecimal string', 'sticker.packId');
+    }
+
+    validateInt32(sticker.stickerId, 'sticker.stickerId');
+}
+
+/**
+ * Validates the numeric parts of mentions and text styles (signal-cli v0.14.11).
+ *
+ * The parser accepts only `\d+` values and `Integer.parseInt`, so negative,
+ * fractional and 32-bit-overflow values are rejected before JSON-RPC. Quote
+ * mentions and styles use the same numeric check; upstream deliberately does not
+ * bound them to the quoted text.
+ */
+export function validateBodyRangeNumbers(mentions: Mention[] = [], textStyles: TextStyle[] = []): void {
+    if (!Array.isArray(mentions) || !Array.isArray(textStyles)) {
+        throw new ValidationError('Mentions and text styles must be arrays', 'mentions');
+    }
+
+    for (const mention of mentions) {
+        validateInt32(mention.start, 'mentions.start');
+        validateInt32(mention.length, 'mentions.length');
+    }
+
+    for (const textStyle of textStyles) {
+        validateInt32(textStyle.start, 'textStyles.start');
+        validateInt32(textStyle.length, 'textStyles.length');
+        if (!TEXT_STYLE_NAMES.has(textStyle.style)) {
+            throw new ValidationError(`Invalid text style: ${String(textStyle.style)}`, 'textStyles.style');
+        }
+    }
+}
+
+/**
+ * Rejects body ranges that end after the message text (signal-cli v0.14.11).
+ *
+ * Lengths are counted in UTF-16 code units, exactly like Java `String.length()`
+ * and the Signal clients that silently drop an out-of-bounds message.
+ */
+export function validateBodyRangeBounds(
+    message: string,
+    mentions: Mention[] = [],
+    textStyles: TextStyle[] = [],
+): void {
+    const length = message.length;
+
+    for (const mention of mentions) {
+        if (mention.start + mention.length > length) {
+            throw new ValidationError(
+                `Mention ${mention.start}:${mention.length} is outside of the message text (length ${length})`,
+                'mentions',
+            );
+        }
+    }
+
+    for (const textStyle of textStyles) {
+        if (textStyle.start + textStyle.length > length) {
+            throw new ValidationError(
+                `Text style ${textStyle.start}:${textStyle.length} is outside of the message text (length ${length})`,
+                'textStyles',
+            );
+        }
+    }
+}
+
 
 /**
  * Validates a phone number format (E.164)
@@ -27,11 +121,27 @@ export function validatePhoneNumber(phoneNumber: string): void {
 }
 
 /**
+ * Returns true for a Signal ACI in its dashed UUID form or as 32 hex characters.
+ * signal-cli v0.14.11 parses the compact form before falling back to phone parsing.
+ */
+export function isAciIdentifier(value: string): boolean {
+    return (
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value) ||
+        /^[0-9a-f]{32}$/i.test(value)
+    );
+}
+
+/**
  * Returns true when a value can identify a local signal-cli account.
- * Account identifiers are E.164 phone numbers or Signal UUIDs.
+ * Account identifiers are E.164 phone numbers, Signal ACIs (UUID or 32 hex
+ * characters) or PNI-prefixed UUIDs.
  */
 export function isAccountIdentifier(value: string): boolean {
-    return /^\+[1-9]\d{0,14}$/.test(value) || /^(PNI:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+    return (
+        /^\+[1-9]\d{0,14}$/.test(value) ||
+        isAciIdentifier(value) ||
+        /^PNI:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+    );
 }
 
 /**
@@ -39,7 +149,10 @@ export function isAccountIdentifier(value: string): boolean {
  */
 export function validateAccountIdentifier(account: string): void {
     if (!account || typeof account !== 'string' || !isAccountIdentifier(account)) {
-        throw new ValidationError('Account must be an E.164 phone number or Signal UUID', 'account');
+        throw new ValidationError(
+            'Account must be an E.164 phone number, a Signal ACI (UUID or 32 hex characters), or a PNI',
+            'account',
+        );
     }
 }
 
@@ -78,9 +191,14 @@ export function validateRecipient(recipient: string): void {
         return;
     }
 
-    // Check if it's a UUID (PNI: prefix or plain UUID)
-    const uuidRegex = /^(PNI:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (uuidRegex.test(recipient)) {
+    // Check if it's an ACI (dashed UUID or 32 hex characters)
+    if (isAciIdentifier(recipient)) {
+        return;
+    }
+
+    // PNI-prefixed UUIDs remain accepted for backward compatibility
+    const pniRegex = /^PNI:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (pniRegex.test(recipient)) {
         return;
     }
 

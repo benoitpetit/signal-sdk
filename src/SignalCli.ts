@@ -408,6 +408,11 @@ export class SignalCli extends EventEmitter {
         const transport = await import(this.config.httpBaseUrl?.startsWith('https:') ? 'https' : 'http');
         const baseUrl = this.config.httpBaseUrl || 'http://localhost:8080';
         const url = new URL('/api/v1/events', baseUrl);
+        if (this.account) {
+            // v0.14.11 — only subscribe to this account's events. signal-cli
+            // normalizes ACI/phone forms server-side; URLSearchParams encodes '+'.
+            url.searchParams.set('account', this.account);
+        }
 
         this.closeHttpEvents();
         this.httpEventBuffer = '';

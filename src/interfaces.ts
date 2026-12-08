@@ -115,8 +115,8 @@ export interface JsonRpcSendParams {
     textStyles?: JsonRpcTextStyle[];
     /** Quote/reply information */
     quote?: JsonRpcQuote;
-    /** Sticker information */
-    sticker?: JsonRpcSticker;
+    /** Sticker to send, as the signal-cli wire string `packId:stickerId` */
+    sticker?: string;
     /** Message expiration time in seconds */
     expiresInSeconds?: number;
     /** Whether this is a view-once message */
@@ -268,10 +268,19 @@ export interface JsonRpcQuote {
     attachments?: JsonAttachment[];
     /** Mentions in the quoted message */
     mentions?: JsonRpcMention[];
+    /** Text formatting in the quoted message */
+    textStyles?: JsonRpcTextStyle[];
+    /** v0.14.11 — Group ID of the original message, when it was sent in a group */
+    groupId?: string;
 }
 
 /**
  * Sticker information for JSON-RPC messages.
+ *
+ * @deprecated signal-cli reads the `send` parameter as the string
+ * `packId:stickerId`; use `SendMessageOptions.sticker` for the ergonomic object.
+ * This interface is kept for backward-compatible imports and for received
+ * `dataMessage.sticker` payloads.
  */
 export interface JsonRpcSticker {
     /** Sticker pack ID */
@@ -380,6 +389,8 @@ export interface Message {
     source: string;
     sourceUuid?: string;
     sourceDevice?: number;
+    /** v0.14.11 — Whether the envelope arrived with sealed sender */
+    isUnidentifiedSender?: boolean;
     text?: string;
     timestamp: number;
     attachments?: Attachment[];
@@ -396,6 +407,9 @@ export interface Message {
         text?: string;
         attachments?: Attachment[];
         mentions?: Mention[];
+        textStyles?: TextStyle[];
+        /** v0.14.11 — Group ID of the original message, when it was sent in a group */
+        groupId?: string;
     };
     mentions?: Mention[];
     sticker?: Sticker;
@@ -592,6 +606,11 @@ export interface SendMessageOptions {
         attachments?: Attachment[];
         mentions?: Mention[];
         textStyles?: TextStyle[];
+        /**
+         * v0.14.11 — Group ID of the original message, for a private reply
+         * to a message that was sent in a group.
+         */
+        groupId?: string;
     };
     sticker?: Sticker;
     expiresInSeconds?: number;

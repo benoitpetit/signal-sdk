@@ -320,6 +320,7 @@ await signal.sendMessage('+33222222222', 'I agree!', {
         timestamp: 1700000000000,
         author: '+33222222222',
         text: 'Original message text',
+        // groupId: 'groupId==', // v0.14.11+: private reply to a group message
     },
 });
 ```
@@ -715,6 +716,7 @@ The bot includes built-in `/help` and `/ping` commands automatically.
 | `mentions`           | `Mention[]`    | Mentions in the message body                                      |
 | `textStyles`         | `TextStyle[]`  | Text formatting (BOLD, ITALIC, SPOILER, STRIKETHROUGH, MONOSPACE) |
 | `quote`              | `QuoteOptions` | Reply to an existing message                                      |
+| `sticker`            | `Sticker`      | Sticker to send; `packId` is even-length hex, `stickerId` int32   |
 | `expiresInSeconds`   | `number`       | Message expiration timer                                          |
 | `isViewOnce`         | `boolean`      | View-once message                                                 |
 | `editTimestamp`      | `number`       | Timestamp of the message to edit                                  |
@@ -729,11 +731,14 @@ The bot includes built-in `/help` and `/ping` commands automatically.
 | `timestamp`          | `number`       | Custom positive integer send timestamp in milliseconds since epoch; daemon requires a past time (v0.14.10+) |
 | `noUrgent`           | `boolean`      | Send without push notification                                    |
 
+Mention and text-style ranges are non-negative 32-bit integers; `start + length`
+must stay within the message text, counted in UTF-16 code units (v0.14.11+).
+
 ### PollCreateOptions
 
 | Option        | Type       | Description                               |
 | ------------- | ---------- | ----------------------------------------- |
-| `question`    | `string`   | The poll question (required)              |
+| `question`    | `string`   | The poll question (required, non-blank, max 200 characters) |
 | `options`     | `string[]` | Array of poll options (required)          |
 | `multiSelect` | `boolean`  | Allow multiple selections (default: true) |
 | `recipients`  | `string[]` | Recipients for direct message poll        |

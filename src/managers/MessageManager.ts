@@ -17,8 +17,11 @@ import {
     validateAttachments,
     validateAttachmentBlurhash,
     validateAttachmentDimensions,
+    validateBodyRangeBounds,
+    validateBodyRangeNumbers,
     validateRecipient,
     validateMessage,
+    validateSticker,
     validateTimestamp,
     validateGroupId,
 } from '../validators';
@@ -55,6 +58,12 @@ export class MessageManager extends BaseManager {
         return withRetry(
             async () => {
                 validateMessage(message);
+                const mentions = options.mentions ?? [];
+                const textStyles = options.textStyles ?? [];
+                // v0.14.11 — Signal clients drop a message whose body range ends
+                // after its text; count UTF-16 code units and validate before send.
+                validateBodyRangeNumbers(mentions, textStyles);
+                validateBodyRangeBounds(message, mentions, textStyles);
                 if (options.timestamp !== undefined) {
                     validateTimestamp(options.timestamp);
                     if (!Number.isInteger(options.timestamp)) {
@@ -106,27 +115,37 @@ export class MessageManager extends BaseManager {
                     params.viewOnce = options.isViewOnce;
                 }
 
-                if (options.mentions && options.mentions.length > 0) {
-                    params.mentions = options.mentions.map((m) => `${m.start}:${m.length}:${m.recipient || m.number}`);
+                if (mentions.length > 0) {
+                    params.mentions = mentions.map((m) => `${m.start}:${m.length}:${m.recipient || m.number}`);
                 }
 
-                if (options.textStyles && options.textStyles.length > 0) {
-                    params.textStyles = options.textStyles.map((ts) => `${ts.start}:${ts.length}:${ts.style}`);
+                if (textStyles.length > 0) {
+                    params.textStyles = textStyles.map((ts) => `${ts.start}:${ts.length}:${ts.style}`);
                 }
 
                 if (options.quote) {
+                    const quoteMentions = options.quote.mentions ?? [];
+                    const quoteTextStyles = options.quote.textStyles ?? [];
+                    // Upstream validates quote range numbers but not their bounds
+                    // against the quoted text (v0.14.11, #2167/#2170).
+                    validateBodyRangeNumbers(quoteMentions, quoteTextStyles);
+
                     params.quoteTimestamp = options.quote.timestamp;
                     params.quoteAuthor = options.quote.author;
                     if (options.quote.text) {
                         params.quoteMessage = options.quote.text;
                     }
-                    if (options.quote.mentions && options.quote.mentions.length > 0) {
-                        params.quoteMentions = options.quote.mentions.map(
+                    if (options.quote.groupId !== undefined) {
+                        validateGroupId(options.quote.groupId);
+                        params.quoteGroupId = options.quote.groupId;
+                    }
+                    if (quoteMentions.length > 0) {
+                        params.quoteMentions = quoteMentions.map(
                             (m) => `${m.start}:${m.length}:${m.recipient || m.number}`,
                         );
                     }
-                    if (options.quote.textStyles && options.quote.textStyles.length > 0) {
-                        params.quoteTextStyles = options.quote.textStyles.map(
+                    if (quoteTextStyles.length > 0) {
+                        params.quoteTextStyles = quoteTextStyles.map(
                             (ts) => `${ts.start}:${ts.length}:${ts.style}`,
                         );
                     }
@@ -166,12 +185,10 @@ export class MessageManager extends BaseManager {
                 }
 
                 if (options.sticker) {
-                    params.sticker = {
-                        packId: options.sticker.packId,
-                        stickerId: options.sticker.stickerId,
-                        packKey: options.sticker.packKey,
-                        emoji: options.sticker.emoji,
-                    };
+                    // v0.14.11 — signal-cli reads this parameter with getString and
+                    // expects the same `packId:stickerId` shape as `send --sticker`.
+                    validateSticker(options.sticker);
+                    params.sticker = `${options.sticker.packId.toLowerCase()}:${options.sticker.stickerId}`;
                 }
 
                 // v0.14.0 — send without urgent flag (no push notification triggered)
@@ -314,6 +331,8 @@ export class MessageManager extends BaseManager {
             source: (envelope.source as string | undefined) || (envelope.sourceNumber as string | undefined) || '',
             sourceUuid: envelope.sourceUuid as string | undefined,
             sourceDevice: envelope.sourceDevice as number | undefined,
+            // v0.14.11 — required boolean in the receive JSON; older daemons omit it.
+            isUnidentifiedSender: envelope.isUnidentifiedSender === true,
         };
 
         if (envelope.dataMessage) {
@@ -350,7 +369,11 @@ export class MessageManager extends BaseManager {
     async sendPollCreate(options: PollCreateOptions): Promise<SendResponse> {
         this.logger.debug('Sending poll create', options);
 
-        validateMessage(options.question, 500);
+        validateMessage(options.question, 200);
+
+        if (options.question.trim().length === 0) {
+            throw new MessageError('Poll question must not be empty');
+        }
 
         if (!options.options || options.options.length < 2) {
             throw new MessageError('Poll must have at least 2 options');

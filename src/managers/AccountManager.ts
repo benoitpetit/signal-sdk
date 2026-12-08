@@ -7,7 +7,7 @@ import {
     SendResponse,
     RateLimitChallengeResult,
 } from '../interfaces';
-import { validatePhoneNumber, validateRecipient, validateRecoveryKey, validateTotpToken } from '../validators';
+import { isAciIdentifier, validatePhoneNumber, validateRecipient, validateRecoveryKey, validateTotpToken } from '../validators';
 import { SignalError, ValidationError } from '../errors';
 
 export class AccountManager extends BaseManager {
@@ -56,11 +56,8 @@ export class AccountManager extends BaseManager {
         recoveryKey: string,
         options: { totp?: string; reregister?: boolean } = {},
     ): Promise<void> {
-        if (
-            typeof aci !== 'string' ||
-            !/^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(aci)
-        ) {
-            throw new ValidationError('ACI must be a Signal UUID', 'aci');
+        if (typeof aci !== 'string' || !isAciIdentifier(aci)) {
+            throw new ValidationError('ACI must be a Signal UUID or 32 hex characters', 'aci');
         }
         validateRecoveryKey(recoveryKey);
         if (options.totp) {

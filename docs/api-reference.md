@@ -255,6 +255,7 @@ Sends a message to a recipient (user or group).
 | `mentions`           | `Mention[]`    | Mentions in the message body                                      |
 | `textStyles`         | `TextStyle[]`  | Text formatting (BOLD, ITALIC, SPOILER, STRIKETHROUGH, MONOSPACE) |
 | `quote`              | `QuoteOptions` | Reply to an existing message                                      |
+| `sticker`            | `Sticker`      | Sticker to send; `packId` is even-length hex, `stickerId` int32   |
 | `expiresInSeconds`   | `number`       | Message expiration timer                                          |
 | `isViewOnce`         | `boolean`      | View-once message                                                 |
 | `timestamp`          | `number`       | Custom send timestamp in milliseconds since epoch (v0.14.10+)    |
@@ -276,6 +277,12 @@ The custom timestamp must be a positive integer in milliseconds and strictly
 in the past. The SDK checks the integer and positive-value requirements; the
 signal-cli daemon checks that it is in the past. It cannot be combined with
 `editTimestamp` or `endSession`.
+
+Mention and text-style `start`/`length` values must be non-negative 32-bit
+integers, and `start + length` must not exceed the message text length. Lengths
+are counted in UTF-16 code units, matching Signal's clients. Quote range numbers
+follow the same integer rule but are not bounded to the quoted text, matching
+signal-cli v0.14.11.
 
 **Examples:**
 
@@ -324,7 +331,10 @@ Receives pending messages with advanced filtering options.
     - `ignoreStickers`: Skip downloading sticker packs (boolean, v0.14.0+)
     - `sendReadReceipts`: Automatically send read receipts (boolean, default: true)
 
-**Returns:** Array of received messages
+**Returns:** Array of received messages. Since signal-cli v0.14.11, each
+`Message` carries `isUnidentifiedSender`, indicating whether the envelope
+arrived with sealed sender. Received quote objects also carry `groupId` and
+`textStyles`.
 
 **Example:**
 
@@ -346,7 +356,9 @@ Sends a reaction to a specific message.
 
 #### `sendTyping(recipient: string, stop?: boolean): Promise<void>`
 
-Sends a typing indicator to a recipient.
+Sends a typing indicator to a recipient. Since signal-cli v0.14.11, the daemon
+silently skips the message when typing indicators are disabled in the account
+configuration; the SDK call still resolves.
 
 #### `remoteDeleteMessage(recipient: string, targetTimestamp: number): Promise<void>`
 
@@ -398,7 +410,7 @@ Creates a poll in a conversation.
 
 **PollCreateOptions:**
 
-- `question`: The poll question (required)
+- `question`: The poll question (required, non-blank, at most 200 characters)
 - `options`: Array of poll options, 2-10 items (required)
 - `multiSelect`: Allow multiple selections (default: true)
 - `recipients`: Recipients for direct message poll (either this or groupId required)
@@ -1327,6 +1339,8 @@ interface QuoteOptions {
     attachments?: Attachment[];
     mentions?: Mention[];
     textStyles?: TextStyle[];
+    /** v0.14.11 — group ID of the original message for a private reply */
+    groupId?: string;
 }
 ```
 
