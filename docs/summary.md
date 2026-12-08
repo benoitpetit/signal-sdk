@@ -20,7 +20,7 @@ This documentation is organized around the lifecycle of a Signal SDK integration
 
 ## Current Compatibility
 
-SDK v0.2.9 is aligned with signal-cli v0.14.11. On macOS and Windows, the bundled JVM distribution requires Java 25 or later. Linux uses the native signal-cli binary installed by the package post-install script.
+SDK v0.3.0 is aligned with signal-cli v0.14.11. On macOS and Windows, the bundled JVM distribution requires Java 25 or later. Linux uses the native signal-cli binary installed by the package post-install script.
 
 ## Keeping Documentation Accurate
 
